@@ -935,7 +935,7 @@ Xcode's catalog editor or with `Tools/strings.py add`, and translate it into eve
 [Design/glossary.md](Design/glossary.md). `swift test` fails when a text misses a language, when a translation's
 placeholders don't match the English, or when English is written straight into a view.
 
-Run the unit tests, and the iPhone and iPad UI tests (they create their simulators on first use):
+Run the unit tests and the iPhone and iPad UI tests. Local UI tests use the shared Keinois simulator pool (not GitHub-hosted TestFlight runners):
 
 ```bash
 cd Packages/GitIssuesKit && swift test
@@ -944,6 +944,10 @@ cd Packages/GitIssuesKit && swift test
 ```bash
 Tools/test-ios.sh
 ```
+
+The pool manager must be installed at `~/.local/lib/keinois-ios-pool/ios_pool.py`. The app requires iOS 27.0 or newer; these commands use the standard iOS 27.2 runtime. Phone UI tests use the registered iPhone 18 Pro (`Tools/test-ios.sh iphone`). iPad UI tests require a registered 13-inch iPad Pro (M5, 12 GB). App Store captures require the registered 6.9-inch iPhone 17 Pro Max and 13-inch iPad Pro (M5, 12 GB) to preserve asset dimensions. If either exact runtime and device-type combination is missing, the command fails rather than creating a device or using a different size. The original four-slot pool configuration does not provide either screenshot combination or the required iPad test device.
+
+The manager pauses the simulator after each command and keeps its reservation for retries. Tests and captures have distinct task IDs per checkout and device (visible with the manager's `status` command); use the normal confirmed release procedure to free a completed reservation. Commands never reset an existing reservation implicitly.
 
 The images in this README are made by a script: it runs the Mac app on the sample data, records the scenes and lays
 them out in light and dark, together with the iPhone and iPad screenshots from `Tools/app-store-screenshots.sh`, and

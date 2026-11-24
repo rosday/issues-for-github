@@ -10,3 +10,7 @@ Bring in changes from `upstream/main` while preserving this fork's Projects insp
 - **Projects in the Mac navigation sidebar.** List every open, visible project as a selectable row under **Projects**, as on iPad. Selecting a project opens its last-used view and shows its All Issues, views and milestones below. Keep hidden projects accessible from the expandable row in the same section.
 
 Carry these behaviors forward when resolving conflicts or adapting the fork to upstream code. Verify the affected behavior whenever an upstream sync touches either surface.
+
+## Local iOS simulators
+
+Use `Tools/test-ios.sh [all|iphone|ipad]` or `Tools/app-store-screenshots.sh`; both require the shared Keinois simulator pool and disable parallel XCTest workers. Never create, boot, or select an arbitrary simulator or `booted` as a fallback. A missing compatible registered device blocks that test or capture. GitHub-hosted TestFlight archives and macOS tools do not use the local pool.
