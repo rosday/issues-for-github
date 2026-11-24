@@ -52,6 +52,9 @@ if [ "${1:-}" = --pooled ] && [ "$#" -eq 2 ]; then
   exit
 fi
 if [ "$#" -ne 0 ]; then echo "Usage: $0" >&2; exit 2; fi
-pool_launch screenshot-iphone iPhone-17-Pro-Max Tools/app-store-screenshots.sh
-pool_launch screenshot-ipad iPad-Pro-13-inch-M5-12GB Tools/app-store-screenshots.sh
+phone=iPhone-17-Pro-Max
+tablet=iPad-Pro-13-inch-M5-12GB
+pool_require_registered "$phone" "$tablet"
+pool_launch screenshot-iphone "$phone" Tools/app-store-screenshots.sh
+pool_launch screenshot-ipad "$tablet" Tools/app-store-screenshots.sh
 echo "Done: $out"

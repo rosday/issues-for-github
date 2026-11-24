@@ -1,4 +1,5 @@
 # Shared helpers for the fixed local Git Issues simulator entry points.
+pool_runtime=com.apple.CoreSimulator.SimRuntime.iOS-27-2
 pool_manager() {
   local manager="$HOME/.local/lib/keinois-ios-pool/ios_pool.py"
   if [ ! -f "$manager" ]; then
@@ -21,9 +22,30 @@ pool_launch() {
   # Do not allow a shell with alternate state to allocate against a separate registry.
   (unset IOS_POOL_STATE_DIR
    pool_manager run --task "$(pool_task "$purpose")" \
-     --runtime com.apple.CoreSimulator.SimRuntime.iOS-27-2 \
+     --runtime "$pool_runtime" \
      --device-type "com.apple.CoreSimulator.SimDeviceType.$device" \
      -- "$script" --pooled "$purpose")
+}
+
+pool_require_registered() {
+  (unset IOS_POOL_STATE_DIR; pool_manager status) | python3 -c '
+import json, sys
+
+runtime, *devices = sys.argv[1:]
+try:
+    status = json.load(sys.stdin)
+    slots = status["slots"]
+    quarantined = status["quarantined"]
+    if status.get("inventory_error"):
+        raise ValueError(status["inventory_error"])
+    required = {"com.apple.CoreSimulator.SimDeviceType." + name for name in devices}
+    registered = {row["device_type"] for key, row in slots.items()
+                  if key not in quarantined and row.get("udid") and row.get("runtime") == runtime}
+    if missing := required - registered:
+        raise ValueError("missing compatible registered devices: " + ", ".join(sorted(missing)))
+except (ValueError, KeyError, TypeError, AttributeError) as error:
+    sys.exit(f"App Store screenshot preflight failed: {error}. No capture was started.")
+' "$pool_runtime" "$@"
 }
 
 pool_validate() {
