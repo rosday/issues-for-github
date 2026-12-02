@@ -4,36 +4,26 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
-runtime=$(xcrun simctl list runtimes | awk '/^iOS 27/ { id = $NF } END { print id }')
-if [ -z "$runtime" ]; then
-  echo "No iOS 27 simulator runtime. Install it in Xcode › Settings › Components." >&2
-  exit 1
-fi
-
-simulator() {
-  local name=$1 type=$2
-  local id
-  id=$(xcrun simctl list devices | awk -v name="$name" -F '[()]' '$0 ~ "    " name " \\(" { print $2; exit }')
-  if [ -z "$id" ]; then id=$(xcrun simctl create "$name" "$type" "$runtime"); fi
-  echo "$id"
-}
+source Tools/ios-pool-common.sh
 
 out=Design/screenshots/app-store
 results=build/screenshots
-mkdir -p "$results"
 
 shoot() {
-  local label=$1 id=$2 folder=$3
+  local label=$1 folder=$2 id=$IOS_POOL_UDID
   echo "Screenshots on ${label}…"
-  xcrun simctl boot "$id" 2>/dev/null || true
-  xcrun simctl bootstatus "$id" -b >/dev/null
-  # A fresh simulator shows a tip over the keyboard the first time it appears.
-  xcrun simctl spawn "$id" defaults write com.apple.keyboard.preferences DidShowContinuousPathIntroduction -bool true
+  mkdir -p "$results"
+  pool_prepare_keyboard
+  # Clear our status-bar override before the worker returns its lease.
+  trap 'xcrun simctl status_bar "$IOS_POOL_UDID" clear' EXIT
+  trap 'exit 130' INT
+  trap 'exit 143' TERM
   xcrun simctl status_bar "$id" override --time 9:41 --dataNetwork wifi --wifiMode active --wifiBars 3 \
     --cellularMode active --cellularBars 4 --batteryState discharging --batteryLevel 100
   rm -rf "$results/$label.xcresult" "$results/$label"
   TEST_RUNNER_GI_SCREENSHOTS=1 xcodebuild test -project GitIssues.xcodeproj -scheme GitIssuesUITests \
-    -destination "platform=iOS Simulator,id=$id" -derivedDataPath build/DerivedData -collect-test-diagnostics never \
+    -destination "platform=iOS Simulator,id=$id" -parallel-testing-enabled NO \
+    -derivedDataPath "build/DerivedData-screenshot-$label" -collect-test-diagnostics never \
     -only-testing:GitIssuesUITests/ScreenshotTests -resultBundlePath "$results/$label.xcresult" -quiet
   xcrun xcresulttool export attachments --path "$results/$label.xcresult" --output-path "$results/$label" >/dev/null
   rm -rf "${out:?}/$folder"
@@ -51,9 +41,20 @@ for test in json.load(open(f"{source}/manifest.json")):
             print(f"  {target}/{clean}.png")
 PY
   swift Tools/upright-png.swift "$out/$folder"/*.png
-  xcrun simctl status_bar "$id" clear
 }
 
-shoot iPhone "$(simulator 'Git Issues iPhone 6.9' 'iPhone 17 Pro Max')" iphone
-shoot iPad "$(simulator 'Git Issues iPad' 'iPad Pro 13-inch (M5)')" ipad
+if [ "${1:-}" = --pooled ] && [ "$#" -eq 2 ]; then
+  case "$2" in
+    screenshot-iphone) pool_validate "$2"; shoot iPhone iphone ;;
+    screenshot-ipad) pool_validate "$2"; shoot iPad ipad ;;
+    *) exit 2 ;;
+  esac
+  exit
+fi
+if [ "$#" -ne 0 ]; then echo "Usage: $0" >&2; exit 2; fi
+phone=iPhone-17-Pro-Max
+tablet=iPad-Pro-13-inch-M5-12GB
+pool_require_registered "$phone" "$tablet"
+pool_launch screenshot-iphone "$phone" Tools/app-store-screenshots.sh
+pool_launch screenshot-ipad "$tablet" Tools/app-store-screenshots.sh
 echo "Done: $out"
