@@ -177,8 +177,8 @@ struct ListRowsTests {
     }
 
     /// Paints a cell at a row's size, which is when it places its parts.
-    private static func paint(_ cell: NSView) throws {
-        cell.frame = NSRect(x: 0, y: 0, width: 900, height: Theme.rowHeight)
+    private static func paint(_ cell: NSView, height: CGFloat = Theme.rowHeight) throws {
+        cell.frame = NSRect(x: 0, y: 0, width: 900, height: height)
         let bitmap = try #require(cell.bitmapImageRepForCachingDisplay(in: cell.bounds))
         cell.cacheDisplay(in: cell.bounds, to: bitmap)
     }
@@ -204,15 +204,39 @@ struct ListRowsTests {
 
     @Test("An epic's header stands in the middle of its row, and so of the highlight under the pointer")
     func epicHeaderIsCentredInItsRow() throws {
-        let cell = EpicHeaderRowCell()
-        cell.configure(Nesting.EpicGroup(epic: Self.row(1).item, count: 2, folded: false))
+        let cell = GroupHeaderRowCell()
+        cell.configure(GroupHeaderLine(group: Nesting.Group(kind: .epic, head: Self.row(1).item, count: 2, folded: false)))
         try Self.paint(cell)
         #expect(try #require(cell.foldRect).midY == cell.bounds.midY)
     }
 
+    @Test("A parent's header in the list is a shorter row than an issue's, an epic's as tall, and both stand in its middle")
+    func parentHeaderRowIsShorter() throws {
+        let parent = Nesting.Group(kind: .parent, head: Self.row(1).item, count: 2, folded: false)
+        let epic = Nesting.Group(kind: .epic, head: Self.row(1).item, count: 2, folded: false)
+        #expect(GroupHeaderRowCell.height(of: parent) < Theme.rowHeight)
+        #expect(GroupHeaderRowCell.height(of: epic) == Theme.rowHeight)
+        let cell = GroupHeaderRowCell()
+        cell.configure(GroupHeaderLine(group: parent, detail: "#9 · In Review"))
+        try Self.paint(cell, height: GroupHeaderRowCell.height(of: parent))
+        #expect(cell.bounds.height == GroupHeaderLook.parentRowHeight)
+        #expect(try #require(cell.foldRect).midY == cell.bounds.midY)
+        #expect(try #require(cell.detailRect).midY == cell.bounds.midY)
+    }
+
+    @Test("A header over a single issue has no arrow to fold it, and VoiceOver hears no folded state")
+    func singleHeaderHasNoArrow() throws {
+        let cell = GroupHeaderRowCell()
+        cell.configure(GroupHeaderLine(group: Nesting.Group(kind: .parent, head: Self.row(1).item, count: 1, folded: false)))
+        try Self.paint(cell)
+        #expect(cell.foldRect == nil)
+        #expect(!cell.isOnFold(NSPoint(x: cell.bounds.maxX - IssueTable.inset - 12 - 9, y: cell.bounds.midY)))
+        #expect(cell.accessibilityValue() == nil)
+    }
+
     @Test("The list's rows and headers paint themselves again when their size changes")
     func cellsArePaintedAgainOnResize() {
-        let cells: [NSView] = [IssueRowCell(), IssueHeaderCell(), EpicHeaderRowCell()]
+        let cells: [NSView] = [IssueRowCell(), IssueHeaderCell(), GroupHeaderRowCell()]
         #expect(cells.allSatisfy { $0 is PaintedCell })
     }
 

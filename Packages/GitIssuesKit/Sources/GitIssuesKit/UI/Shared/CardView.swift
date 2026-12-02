@@ -852,27 +852,33 @@ struct CardTreeLines: View {
     }
 }
 
-/// The issues of an epic standing together in a column, while they are dragged by their header to move them all:
-/// a card with the epic's name and how many of its issues come along, on a card for each of them (`CardStackEdge`).
-struct EpicGroupCard: View {
-    var group: Nesting.EpicGroup
+/// The issues standing together in a column under a header, an epic's or a parent's, while they are dragged by their
+/// header to move them all: a card with the name, an epic's icon, and how many of its issues come along, on a card for
+/// each of them (`CardStackEdge`).
+struct GroupCard: View {
+    var group: Nesting.Group
     var width: CGFloat
 
     var body: some View {
         HStack(alignment: .top, spacing: 8) {
-            EpicIcon(size: CardView.lineHeight - 2)
-                .frame(height: CardView.lineHeight)
-            Text(group.epic.title)
+            // A parent's sub-issues come as the parent's card would, without an icon, as their header shows it.
+            if group.kind == .epic {
+                EpicIcon(size: CardView.lineHeight - 2)
+                    .frame(height: CardView.lineHeight)
+            }
+            Text(group.head.title)
                 .font(.system(size: CardView.titleSize, weight: .medium))
                 .foregroundStyle(Theme.text)
                 .lineLimit(3)
                 .fixedSize(horizontal: false, vertical: true)
                 .frame(maxWidth: .infinity, minHeight: CardView.lineHeight, alignment: .leading)
-            Text("\(group.count)")
-                .font(.system(size: CardView.metaSize))
-                .monospacedDigit()
-                .foregroundStyle(Theme.textTertiary)
-                .frame(height: CardView.lineHeight)
+            if group.canFold {
+                Text("\(group.count)")
+                    .font(.system(size: CardView.metaSize))
+                    .monospacedDigit()
+                    .foregroundStyle(Theme.textTertiary)
+                    .frame(height: CardView.lineHeight)
+            }
         }
         .padding(.horizontal, CardView.padding.width)
         .padding(.vertical, CardView.padding.height)
@@ -880,7 +886,9 @@ struct EpicGroupCard: View {
         .background(RoundedRectangle(cornerRadius: CardView.cornerRadius, style: .continuous).fill(Theme.cardLifted))
         .background(alignment: .top) { CardStackEdge(layers: CardStackEdge.layers(group.count)) }
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel(Text(.epicGroupSpoken(epic: group.epic.title, count: group.count)))
+        .accessibilityLabel(Text(group.kind == .epic
+            ? .epicGroupSpoken(epic: group.head.title, count: group.count)
+            : .parentGroupSpoken(count: group.count, parent: group.head.title)))
     }
 }
 

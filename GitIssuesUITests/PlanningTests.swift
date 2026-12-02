@@ -261,9 +261,14 @@ final class PhonePlanningTests: AppTestCase {
         XCTAssertGreaterThan(second.frame.minY, first.frame.minY)
         // Under the epic's header, a row doesn't name the epic again.
         XCTAssertFalse(first.label.contains("Epic:"), first.label)
-        // A single issue of an epic stands alone and names it.
-        scrollTo(element("row-#24"))
-        XCTAssertTrue(element("row-#24").label.contains("Epic: Drag and drop on the board"), element("row-#24").label)
+        // A single issue of an epic stands under the epic's header too, and doesn't name it either.
+        let single = element("row-#24")
+        scrollTo(single)
+        XCTAssertFalse(single.label.contains("Epic:"), single.label)
+        let headers = app.descendants(matching: .any).matching(identifier: "epic-group-Drag and drop on the board").allElementsBoundByIndex
+        let above = headers.first { abs($0.frame.maxY - single.frame.minY) < 12 }
+        XCTAssertNotNil(above, "the epic's header right above #24")
+        if let above { XCTAssertTrue(above.label.contains("1 issue"), above.label) }
         app.swipeDown()
         snapshot("An epic's issues under its header")
 
@@ -282,6 +287,38 @@ final class PhonePlanningTests: AppTestCase {
         XCTAssertEqual(title.value as? String, "Offline-first sync")
     }
 
+    /// Sub-issues whose parent is in another status stand together under a quiet header of the parent, which names
+    /// its number and status and folds them when tapped; its menu opens the parent.
+    func testSubIssuesOfAParentElsewhereStandTogetherUnderItsHeader() {
+        launch()
+        openProjectTab("Git Issues")
+        // The board view, as a list. In Done, #10, #11, #12 and #23 are sub-issues of #9, which is In Progress.
+        showLayout("List")
+        let header = element("parent-group-Drag cards between columns with spring physics")
+        scrollTo(header)
+        wait(header)
+        XCTAssertTrue(header.label.contains("4 sub-issues of Drag cards between columns with spring physics"), header.label)
+        XCTAssertTrue(header.label.contains("#9 · In Progress"), header.label)
+        let first = element("row-#10")
+        scrollTo(first)
+        wait(first)
+        XCTAssertGreaterThan(first.frame.minY, header.frame.maxY - 1)
+        snapshot("Sub-issues under their parent's header")
+
+        // A tap on the header folds them away and shows them again; its menu opens the parent.
+        header.tap()
+        waitGone(first)
+        waitForValue(header, equalTo: "Folded")
+        header.tap()
+        wait(first)
+        openCardMenu(header, showing: "Open Parent Issue")
+        button("Open Parent Issue").tap()
+        closedCardMenu()
+        let title = element("issue-title")
+        wait(title)
+        XCTAssertEqual(title.value as? String, "Drag cards between columns with spring physics")
+    }
+
     /// The header's menu moves all of the epic's issues in the section to another status, and the message takes it
     /// back.
     func testAnEpicsHeaderMovesItsIssuesToAnotherStatus() {
@@ -289,9 +326,13 @@ final class PhonePlanningTests: AppTestCase {
         openProjectTab("Git Issues")
         // The board view, as a list.
         showLayout("List")
-        let header = element("epic-group-Offline-first sync")
-        wait(header)
-        openCardMenu(header, showing: "Move Issues To")
+        // The epic has a header in every status that has its issues; In Progress has two of them.
+        let headers = app.descendants(matching: .any).matching(identifier: "epic-group-Offline-first sync")
+        func header(_ count: String) -> XCUIElement {
+            headers.matching(NSPredicate(format: "label CONTAINS %@", count)).firstMatch
+        }
+        wait(header("2 issues"))
+        openCardMenu(header("2 issues"), showing: "Move Issues To")
         button("Move Issues To").tap()
         button("In Review").tap()
         closedCardMenu()
@@ -299,11 +340,12 @@ final class PhonePlanningTests: AppTestCase {
         wait(undo)
         snapshot("An epic's issues moved to In Review")
         // In Review has #6 of the epic already: the three stand together there, and In Progress has none left.
-        waitForLabel(header, containing: "3 issues")
+        wait(header("3 issues"))
+        XCTAssertFalse(header("2 issues").exists)
         XCTAssertTrue(element("row-#8").label.contains("In Review"), element("row-#8").label)
         XCTAssertTrue(element("row-#15").label.contains("In Review"), element("row-#15").label)
         undo.tap()
-        waitForLabel(header, containing: "2 issues")
+        wait(header("2 issues"))
         XCTAssertTrue(element("row-#8").label.contains("In Progress"), element("row-#8").label)
     }
 
@@ -493,6 +535,37 @@ final class PadPlanningTests: AppTestCase {
         let title = element("issue-title")
         wait(title)
         XCTAssertEqual(title.value as? String, "Offline-first sync")
+    }
+
+    /// In Done, the sub-issues of #9, which is In Progress, stand together under a quiet header of #9, one level
+    /// into the group of its epic, and a tap on it folds them.
+    func testSubIssuesOfAParentElsewhereStandTogetherInTheColumn() {
+        XCUIDevice.shared.orientation = .landscapeLeft
+        launch()
+        openPadProject("Git Issues")
+        let header = element("parent-group-Drag cards between columns with spring physics")
+        wait(header)
+        XCTAssertTrue(header.label.contains("4 sub-issues of Drag cards between columns with spring physics"), header.label)
+        XCTAssertTrue(header.label.contains("#9 · In Progress"), header.label)
+        let first = element("card-#10")
+        wait(first)
+        // Under the header, one level further in; the header itself is one level into the epic's group.
+        XCTAssertGreaterThan(first.frame.minY, header.frame.maxY - 1)
+        XCTAssertGreaterThan(first.frame.minX, header.frame.minX + 8)
+        // The epic's header in the same column: In Progress has one of the epic too.
+        let epics = app.descendants(matching: .any).matching(identifier: "epic-group-Drag and drop on the board").allElementsBoundByIndex
+        let epic = epics.first { abs($0.frame.minX - header.frame.minX) < 40 }
+        XCTAssertNotNil(epic)
+        if let epic { XCTAssertGreaterThan(header.frame.minY, epic.frame.maxY - 1) }
+        snapshot("iPad sub-issues under their parent's header")
+
+        // A tap on the header folds them away and shows them again.
+        header.tap()
+        waitGone(first)
+        waitForValue(header, equalTo: "Folded")
+        snapshot("iPad sub-issues folded under their parent's header")
+        header.tap()
+        wait(first)
     }
 
     /// Dragging the header over an epic's cards moves them all to the column it is dropped on, and the message

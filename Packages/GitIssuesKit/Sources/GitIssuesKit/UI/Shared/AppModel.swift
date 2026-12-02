@@ -365,6 +365,11 @@ public final class AppModel {
     @ObservationIgnored var foldedEpics = Set(UserDefaults.standard.stringArray(forKey: "foldedEpicGroups") ?? []) {
         didSet { UserDefaults.standard.set(Array(foldedEpics), forKey: "foldedEpicGroups") }
     }
+    /// Parents (node ids) whose sub-issues are folded away under the header they stand together under where the
+    /// parent is elsewhere, on boards and in their lists. Kept on this device.
+    @ObservationIgnored var foldedParentGroups = Set(UserDefaults.standard.stringArray(forKey: "foldedParentGroups") ?? []) {
+        didSet { UserDefaults.standard.set(Array(foldedParentGroups), forKey: "foldedParentGroups") }
+    }
     /// Sub-issues (node ids) whose own sub-issues are unfolded under them in an issue's list of sub-issues. Kept on
     /// this device.
     var unfoldedSubIssues = Set(UserDefaults.standard.stringArray(forKey: "unfoldedSubIssues") ?? []) {
@@ -591,6 +596,15 @@ public final class AppModel {
     /// Whether finishing the last open sub-issue of a parent marks the parent done too, as Linear can.
     var completesParents = UserDefaults.standard.object(forKey: "subIssues.completeParent") as? Bool ?? true {
         didSet { UserDefaults.standard.set(completesParents, forKey: "subIssues.completeParent") }
+    }
+    /// Whether two or more sub-issues of a parent that stands elsewhere stand together under a header of the parent
+    /// on boards and in their lists, as an epic's issues do.
+    var groupsByParent = UserDefaults.standard.object(forKey: "subIssues.groupByParent") as? Bool ?? true {
+        didSet {
+            guard groupsByParent != oldValue else { return }
+            UserDefaults.standard.set(groupsByParent, forKey: "subIssues.groupByParent")
+            rebuild()
+        }
     }
     /// How issues list their sub-issues: by priority until another order is picked.
     var subIssueOrder = UserDefaults.standard.string(forKey: "subIssues.order").flatMap(SubIssueOrder.init(rawValue:)) ?? .priority {
@@ -1338,9 +1352,12 @@ public final class AppModel {
         let known = Set(statuses.map(\.id))
         var result: [BoardColumn] = []
         let unsorted = items.filter { $0.statusId == nil || !known.contains($0.statusId!) }
-        // The issues of an epic stand together in each column, under a header of the epic.
+        // The issues of an epic stand together in each column, under a header of the epic, and so do sub-issues of a
+        // parent elsewhere.
         func arranged(_ items: [Item]) -> (items: [Item], nesting: Nesting) {
-            Nesting.arrange(items, folded: foldedParents, epic: { self.epic(of: $0) }, foldedEpics: foldedEpics)
+            Nesting.arrange(
+                items, folded: foldedParents, epic: { self.epic(of: $0) }, foldedEpics: foldedEpics, parents: parentGrouping
+            )
         }
         if !unsorted.isEmpty {
             let (shown, nesting) = arranged(unsorted)
@@ -1348,7 +1365,7 @@ public final class AppModel {
         }
         for option in statuses {
             let (shown, nesting) = arranged(items.filter { $0.statusId == option.id })
-            if inMilestone, shown.isEmpty, option.statusCategory == .backlog { continue }
+            if inMilestone, nesting.members.isEmpty, option.statusCategory == .backlog { continue }
             result.append(BoardColumn(
                 id: option.id, option: option, glyph: glyph(projectId: projectId, optionId: option.id),
                 items: shown, nesting: nesting
@@ -1413,8 +1430,8 @@ public final class AppModel {
         return result
     }
 
-    /// A board's columns as the list's sections, empty ones left out. The list leads with what is being worked on,
-    /// like Linear does.
+    /// A board's columns as the list's sections, empty ones left out: those without issues, not those whose issues
+    /// are all folded away under a header. The list leads with what is being worked on, like Linear does.
     private func listSections(_ columns: [BoardColumn]) -> [ListSection] {
         func rank(_ column: BoardColumn) -> Int {
             guard let option = column.option else { return 3 }
@@ -1432,7 +1449,7 @@ public final class AppModel {
             // Within "started", later columns (closer to done) come first.
             return ra == 0 ? a.offset > b.offset : a.offset < b.offset
         }.map(\.element)
-        return ordered.filter { !$0.items.isEmpty }.map {
+        return ordered.filter { !$0.nesting.members.isEmpty }.map {
             ListSection(id: $0.id, title: $0.title, glyph: $0.glyph, option: $0.option, items: $0.items, nesting: $0.nesting)
         }
     }
